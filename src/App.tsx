@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import type { ChangeEvent } from "react";
 import { MessageSquare, ThumbsUp, ThumbsDown, Activity } from "lucide-react";
 
 import Header from "./components/Header";
@@ -22,6 +23,12 @@ import {
   KeywordFrequency,
   HashtagStats,
 } from "./data/mockData";
+import {
+  deriveHashtagStats,
+  deriveKeywordFrequencies,
+  parseImportedTweets,
+  summarizeImportedTweets,
+} from "./data/importTweets";
 
 const MAX_TWEETS = 60;
 const TWEET_INTERVAL_MS = 2800;
@@ -35,6 +42,7 @@ export default function App() {
   const [keywords, setKeywords] = useState<KeywordFrequency[]>([]);
   const [hashtags, setHashtags] = useState<HashtagStats[]>([]);
   const [totalAnalyzed, setTotalAnalyzed] = useState(0);
+  const [importStatus, setImportStatus] = useState("Upload a tweet CSV with a text, tweet, tweet_text, full_text, content, or body column.");
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -115,7 +123,34 @@ export default function App() {
   const handleSearch = (kw: string) => {
     setKeyword(kw);
     setIsLive(true);
+    setImportStatus("Upload a tweet CSV with a text, tweet, tweet_text, full_text, content, or body column.");
   };
+
+  const handleCsvImport = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      try {
+        const csv = await file.text();
+        const importedTweets = parseImportedTweets(csv, keyword).slice(0, MAX_TWEETS);
+        setTweets(importedTweets);
+        setChartData(summarizeImportedTweets(importedTweets));
+        setKeywords(deriveKeywordFrequencies(importedTweets));
+        setHashtags(deriveHashtagStats(importedTweets, keyword));
+        setTotalAnalyzed(importedTweets.length);
+        setTweetFilter("all");
+        setIsLive(false);
+        setImportStatus(`Imported ${importedTweets.length} tweets from ${file.name}. Live simulation paused.`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Could not import this CSV.";
+        setImportStatus(message);
+      } finally {
+        event.target.value = "";
+      }
+    },
+    [keyword],
+  );
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
@@ -130,6 +165,23 @@ export default function App() {
 
         {/* Search bar */}
         <SearchBar currentKeyword={keyword} onSearch={handleSearch} />
+
+        {/* CSV import */}
+        <div className="bg-slate-800/60 border border-slate-700 rounded-xl p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-white font-semibold text-sm">Import Tweet CSV</h2>
+            <p className="text-slate-400 text-xs mt-1">{importStatus}</p>
+          </div>
+          <label className="inline-flex cursor-pointer items-center justify-center rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 transition-colors">
+            Choose CSV
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleCsvImport}
+              className="sr-only"
+            />
+          </label>
+        </div>
 
         {/* KPI stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -225,7 +277,7 @@ export default function App() {
                 {
                   step: "01",
                   title: "Data Collection",
-                  desc: "Twitter API streams tweets filtered by keyword/hashtag in real-time.",
+                  desc: "Live simulation or imported CSV rows feed the analysis dashboard.",
                   color: "text-sky-400",
                   bg: "bg-sky-500/10 border-sky-500/25",
                 },
